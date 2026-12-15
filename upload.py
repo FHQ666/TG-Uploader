@@ -1,7 +1,8 @@
 from picker import choose,natural,caption_for
 from pathlib import Path
 import asyncio, json, sqlite3, sys, getpass, msvcrt
-from telethon import TelegramClient, errors, types
+from telethon import TelegramClient, errors, types, utils
+from transfer import Progress, upload_parts
 
 ROOT = Path(__file__).resolve().parent
 PRIVATE = ROOT / "private"
@@ -41,7 +42,7 @@ async def main():
         return
     selection=choose(PRIVATE/"last.json",[str(DEFAULT),TAGS,CHANNEL],files)
     if not selection: return
-    folder,tags,name,snapshot,append_name=selection
+    folder,tags,name,snapshot,append_name,workers=selection
     cfg=PRIVATE/"api.json"
     if not cfg.exists():
         print("首次运行请从 https://my.telegram.org 的 API development tools 获取参数。仅在本机输入。")
@@ -78,17 +79,23 @@ async def main():
                     continue
                 if ans!="N": return
             jobs.append((p,k))
-        print(f"目标 {d.name} ({d.id})，待发送 {len(jobs)} 个 MP4，每个单独一条，前缀 {tags}，追加文件名 {append_name}")
+        print(f"目标 {d.name} ({d.id})，待发送 {len(jobs)} 个 MP4，每个单独一条，前缀 {tags}，追加文件名 {append_name}，并发分块 {workers}")
         if not jobs or input("确认发送请输入 SEND > ").strip()!="SEND": return
+        progress=Progress(sum(snapshot[p][0] for p,_ in jobs))
         for i,(p,k) in enumerate(jobs,1):
             caption=caption_for(p,tags,append_name)
             if identity(d.id,p,caption)!=k: raise RuntimeError("文件变化，已停止")
             print(f"[{i}/{len(jobs)}] {p.name}")
+            attrs,mime=utils.get_attributes(str(p),supports_streaming=True)
+            handle=await upload_parts(client,p,snapshot[p][0],workers,progress)
+            if identity(d.id,p,caption)!=k:
+                raise RuntimeError("上传期间文件发生变化，未发送")
+            # Only publication can leave an ambiguous channel message.
             mark(db,k,"pending")
             while True:
                 try:
-                    msg=await client.send_file(d.entity,str(p),caption=caption,parse_mode=None,
-                        supports_streaming=True,progress_callback=lambda a,b:print(f"\r{a/b:.1%}",end="",flush=True))
+                    msg=await client.send_file(d.entity,handle,caption=caption,parse_mode=None,
+                        attributes=attrs,mime_type=mime,supports_streaming=True)
                     break
                 except errors.FloodWaitError as ex:
                     print("等待 Telegram 限速结束，秒数",ex.seconds)
@@ -97,7 +104,7 @@ async def main():
                 raise RuntimeError("发送结果待核对")
             mark(db,k,msg.id)
             print(" 已发送，消息编号",msg.id)
-            if i<len(jobs): await asyncio.sleep(2)
+            if i<len(jobs): await asyncio.sleep(0.5)
         print("本批完成")
     finally:
         await client.disconnect()

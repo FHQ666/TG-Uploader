@@ -36,8 +36,13 @@ def choose(prefs,defaults,files):
     options.grid(row=3,column=0,columnspan=3,sticky="w",pady=4)
     ttk.Checkbutton(options,text="追加文件名（不含扩展名）",variable=append).pack(side="left")
     ttk.Label(options,text="前缀可留空，# 请手动输入。更改说明可能重复发送。").pack(side="left",padx=10)
+    workers=tk.StringVar(root,value=str(values[4]) if len(values)>4 and values[4] in range(1,9) else "4")
+    limits=ttk.Frame(box)
+    limits.grid(row=4,column=0,columnspan=3,sticky="ew")
+    ttk.Label(limits,text="并发分块").pack(side="left")
+    ttk.Combobox(limits,textvariable=workers,values=list(range(1,9)),state="readonly",width=3).pack(side="left",padx=8)
     status=tk.StringVar(root)
-    ttk.Label(box,textvariable=status,foreground="#145a90").grid(row=4,column=0,columnspan=3,sticky="w",pady=6)
+    ttk.Label(limits,textvariable=status,foreground="#145a90").pack(side="left",pady=6)
     listing=ttk.Treeview(box,columns=("i","name","size","caption"),show="headings",selectmode="none")
     for col,label,width in (("i","顺序",55),("name","文件名",240),("size","大小 (MiB)",95),("caption","发送说明预览",420)):
         listing.heading(col,text=label)
@@ -83,8 +88,8 @@ def choose(prefs,defaults,files):
     def accept():
         if not cache: return
         folder,tags,name,_,use_name=cache[0]
-        prefs.write_text(json.dumps([str(folder),tags,name,use_name]),encoding="utf8")
-        result.append(cache[0])
+        prefs.write_text(json.dumps([str(folder),tags,name,use_name,int(workers.get())]),encoding="utf8")
+        result.append((*cache[0],int(workers.get())))
         root.destroy()
     actions=ttk.Frame(box)
     actions.grid(row=7,column=0,columnspan=3,sticky="ew",pady=(14,0))
