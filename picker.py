@@ -1,16 +1,10 @@
-import tkinter as tk
+﻿import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import json,re
 from pathlib import Path
 
 def natural(p):
     return ([int(x) if x.isdecimal() else x for x in re.split(r"(\d+)",p.name.casefold())],p.name)
-
-def normalize(raw):
-    parts=[x.lstrip("#＃") for x in re.split(r"[\s,，]+",raw.strip()) if x]
-    if not parts or any(not re.fullmatch(r"\w+",x) or x.isdecimal() for x in parts):
-        raise ValueError("请输入文字标签，多个标签用空格分开。可使用字母、汉字、数字和下划线。")
-    return " ".join(dict.fromkeys("#"+x for x in parts))
 
 def choose(prefs,defaults,files):
     values=json.loads(prefs.read_text(encoding="utf8")) if prefs.exists() else defaults
@@ -24,14 +18,14 @@ def choose(prefs,defaults,files):
     box.columnconfigure(1,weight=1)
     box.rowconfigure(5,weight=1)
     fields=[tk.StringVar(root,value=x) for x in values]
-    for i,title in enumerate(("文件目录","统一标签","目标频道")):
+    for i,title in enumerate(("文件目录","说明 / 标签","目标频道")):
         ttk.Label(box,text=title).grid(row=i,column=0,padx=(0,12),sticky="w")
         ttk.Entry(box,textvariable=fields[i]).grid(row=i,column=1,columnspan=1 if i==0 else 2,sticky="ew",pady=5)
     def browse():
         selected=filedialog.askdirectory(parent=root,mustexist=True,title="选择 MP4 所在目录")
         if selected: fields[0].set(str(Path(selected)))
     ttk.Button(box,text="浏览…",command=browse).grid(row=0,column=2,padx=(8,0))
-    ttk.Label(box,text="多个标签用空格分开，自动补 #。更换标签会按新批次重新发送。").grid(row=3,column=0,columnspan=3,sticky="w",pady=4)
+    ttk.Label(box,text="可留空，按原文发送。标签请手动输入 #。修改说明可能重复发送。").grid(row=3,column=0,columnspan=3,sticky="w",pady=4)
     status=tk.StringVar(root)
     ttk.Label(box,textvariable=status,foreground="#145a90").grid(row=4,column=0,columnspan=3,sticky="w",pady=6)
     listing=ttk.Treeview(box,columns=("i","name","size"),show="headings",selectmode="none")
@@ -52,12 +46,11 @@ def choose(prefs,defaults,files):
     def preview():
         clear()
         try:
-            path,raw,name=[x.get().strip() for x in fields]
-            path=path.strip('"')
+            path,tags,name=[x.get() for x in fields]
+            name=name.strip()
+            path=path.strip().strip('"')
             if not path or not name: raise ValueError("请选择目录并填写频道名")
             folder=Path(path).absolute()
-            tags=normalize(raw)
-            fields[1].set(tags)
             batch=[(p,p.stat()) for p in files(folder)]
             if not batch: raise ValueError("该目录没有 MP4 文件")
             for i,(p,st) in enumerate(batch,1):
