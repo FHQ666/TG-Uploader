@@ -41,6 +41,9 @@ def choose(prefs,defaults,files):
     limits.grid(row=4,column=0,columnspan=3,sticky="ew")
     ttk.Label(limits,text="并发分块").pack(side="left")
     ttk.Combobox(limits,textvariable=workers,values=list(range(1,9)),state="readonly",width=3).pack(side="left",padx=8)
+    connections=tk.StringVar(root,value=str(values[5]) if len(values)>5 and values[5] in range(1,5) else "3")
+    ttk.Label(limits,text="上传连接").pack(side="left")
+    ttk.Combobox(limits,textvariable=connections,values=(1,2,3,4),state="readonly",width=3).pack(side="left",padx=8)
     status=tk.StringVar(root)
     ttk.Label(limits,textvariable=status,foreground="#145a90").pack(side="left",pady=6)
     listing=ttk.Treeview(box,columns=("i","name","size","caption"),show="headings",selectmode="none")
@@ -59,7 +62,7 @@ def choose(prefs,defaults,files):
         cache.clear()
         listing.delete(*listing.get_children())
         proceed.state(["disabled"])
-        status.set("仅当前目录的 MP4，按文件名自然升序逐条发送。预览不会连接 Telegram。")
+        status.set("按文件名自然排序。实际连接数不超过并发分块数。")
     def preview():
         clear()
         try:
@@ -88,8 +91,8 @@ def choose(prefs,defaults,files):
     def accept():
         if not cache: return
         folder,tags,name,_,use_name=cache[0]
-        prefs.write_text(json.dumps([str(folder),tags,name,use_name,int(workers.get())]),encoding="utf8")
-        result.append((*cache[0],int(workers.get())))
+        prefs.write_text(json.dumps([str(folder),tags,name,use_name,int(workers.get()),int(connections.get())]),encoding="utf8")
+        result.append((*cache[0],int(workers.get()),int(connections.get())))
         root.destroy()
     actions=ttk.Frame(box)
     actions.grid(row=7,column=0,columnspan=3,sticky="ew",pady=(14,0))

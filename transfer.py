@@ -1,7 +1,8 @@
-"""Bounded concurrent part uploads on a single existing Telethon connection."""
+"""Bounded concurrent part uploads over one or more upload connections."""
 import asyncio
 import hashlib
 import time
+from collections import deque
 
 from telethon import errors, functions, helpers, types
 
@@ -12,8 +13,11 @@ MIB = 1024 * 1024
 class Progress:
     def __init__(self, total):
         self.total = total
-        self.done = self.last_bytes = 0
+        self.done = 0
         self.started = self.last = time.monotonic()
+
+        self.samples = deque([(self.started, 0)])
+        self.read_seconds = self.read_bytes = 0
 
     def update(self, current, size, count):
         self.done += count
@@ -21,13 +25,18 @@ class Progress:
         elapsed = max(now - self.last, 0.001)
         if elapsed < 0.5 and current != size:
             return
-        speed = (self.done - self.last_bytes) / elapsed
+        self.samples.append((now, self.done))
+        while len(self.samples) > 2 and self.samples[1][0] <= now - 10:
+            self.samples.popleft()
+        start, previous = self.samples[0]
+        speed = (self.done - previous) / max(0.001, now - start)
+        read_speed = self.read_bytes / max(self.read_seconds, 0.000001)
         eta = int((self.total - self.done) * (now - self.started) / self.done)
-        print(f"\r本文件 {current/size:6.1%}  {speed/MIB:.2f} MiB/s  "
+        print(f"\r本文件 {current/size:6.1%}  上传 {speed/MIB:.2f} MiB/s  读取 {read_speed/MIB:.1f} MiB/s  "
               f"总计 {self.done/MIB:.1f}/{self.total/MIB:.1f} MiB  "
               f"预计剩余 {eta//3600:02}:{eta//60%60:02}:{eta%60:02}    ",
               end="", flush=True)
-        self.last, self.last_bytes = now, self.done
+        self.last = now
 
 
 async def upload_parts(client, path, size, concurrency, progress):
@@ -68,6 +77,7 @@ async def upload_parts(client, path, size, concurrency, progress):
 
     # Read in file order for MD5, but allow acknowledgments in any order.
     pending = set()
+    block = b""
     try:
         with path.open("rb") as stream:
             for index in range(parts):
@@ -77,7 +87,14 @@ async def upload_parts(client, path, size, concurrency, progress):
                         task.result()
                         pending.remove(task)
                 length = min(PART, size - index * PART)
-                data = await asyncio.to_thread(stream.read, length)
+                # Read sequentially in 2 MiB runs to amortize SMB latency.
+                offset = (index % 4) * PART
+                if offset == 0:
+                    started = time.monotonic()
+                    block = await asyncio.to_thread(stream.read, min(4 * PART, size - index * PART))
+                    progress.read_seconds += time.monotonic() - started
+                    progress.read_bytes += len(block)
+                data = block[offset:offset+length]
                 if len(data) != length:
                     raise ValueError("读取长度异常，请检查源文件")
                 if digest is not None:
