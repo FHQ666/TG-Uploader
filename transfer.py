@@ -39,7 +39,7 @@ class Progress:
         self.last = now
 
 
-async def upload_parts(client, path, size, concurrency, progress):
+async def upload_parts(client, path, size, concurrency, progress, checkpoint=None):
     if not 1 <= concurrency <= 8 or size <= 0:
         raise ValueError("并发数应为 1–8，文件不能为空")
     file_id = helpers.generate_random_long()
@@ -57,6 +57,8 @@ async def upload_parts(client, path, size, concurrency, progress):
             req = functions.upload.SaveFilePartRequest(file_id, index, data)
         failures = 0
         while True:
+            if checkpoint:
+                await checkpoint()
             while pause_until > time.monotonic():
                 await asyncio.sleep(pause_until - time.monotonic())
             try:
