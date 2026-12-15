@@ -1,0 +1,11 @@
+private/
+.venv/
+tmp/
+__pycache__/
+*.pyc
+*.session*
+*.db*
+*.json
+.env*
+*.mp4
+*.MP4
