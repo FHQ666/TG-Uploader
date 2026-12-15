@@ -6,36 +6,48 @@ from pathlib import Path
 def natural(p):
     return ([int(x) if x.isdecimal() else x for x in re.split(r"(\d+)",p.name.casefold())],p.name)
 
+def caption_for(p, prefix, append_name):
+    if not append_name:
+        return prefix
+    separator = " " if prefix and not prefix[-1].isspace() else ""
+    return prefix + separator + p.stem
+
 def choose(prefs,defaults,files):
     values=json.loads(prefs.read_text(encoding="utf8")) if prefs.exists() else defaults
     root=tk.Tk()
     root.title("Telegram  ·  批量上传")
     root.minsize(650,450)
-    root.geometry("780x550")
+    root.geometry("940x550")
     root.option_add("*Font",("Microsoft YaHei UI",10))
     box=ttk.Frame(root,padding=18)
     box.pack(fill="both",expand=True)
     box.columnconfigure(1,weight=1)
     box.rowconfigure(5,weight=1)
-    fields=[tk.StringVar(root,value=x) for x in values]
-    for i,title in enumerate(("文件目录","说明 / 标签","目标频道")):
+    fields=[tk.StringVar(root,value=x) for x in values[:3]]
+    append=tk.BooleanVar(root,value=values[3] if len(values)>3 else False)
+    for i,title in enumerate(("文件目录","前缀 / 标签","目标频道")):
         ttk.Label(box,text=title).grid(row=i,column=0,padx=(0,12),sticky="w")
         ttk.Entry(box,textvariable=fields[i]).grid(row=i,column=1,columnspan=1 if i==0 else 2,sticky="ew",pady=5)
     def browse():
         selected=filedialog.askdirectory(parent=root,mustexist=True,title="选择 MP4 所在目录")
         if selected: fields[0].set(str(Path(selected)))
     ttk.Button(box,text="浏览…",command=browse).grid(row=0,column=2,padx=(8,0))
-    ttk.Label(box,text="可留空，按原文发送。标签请手动输入 #。修改说明可能重复发送。").grid(row=3,column=0,columnspan=3,sticky="w",pady=4)
+    options=ttk.Frame(box)
+    options.grid(row=3,column=0,columnspan=3,sticky="w",pady=4)
+    ttk.Checkbutton(options,text="追加文件名（不含扩展名）",variable=append).pack(side="left")
+    ttk.Label(options,text="前缀可留空，# 请手动输入。更改说明可能重复发送。").pack(side="left",padx=10)
     status=tk.StringVar(root)
     ttk.Label(box,textvariable=status,foreground="#145a90").grid(row=4,column=0,columnspan=3,sticky="w",pady=6)
-    listing=ttk.Treeview(box,columns=("i","name","size"),show="headings",selectmode="none")
-    for col,label,width in (("i","顺序",55),("name","文件名",420),("size","大小 (MiB)",100)):
+    listing=ttk.Treeview(box,columns=("i","name","size","caption"),show="headings",selectmode="none")
+    for col,label,width in (("i","顺序",55),("name","文件名",240),("size","大小 (MiB)",95),("caption","发送说明预览",420)):
         listing.heading(col,text=label)
-        listing.column(col,width=width,stretch=col=="name")
+        listing.column(col,width=width,stretch=col in ("name","caption"))
     listing.grid(row=5,column=0,columnspan=3,sticky="nsew")
     bar=ttk.Scrollbar(box,command=listing.yview)
     bar.grid(row=5,column=3,sticky="ns")
-    listing.configure(yscrollcommand=bar.set)
+    horizontal=ttk.Scrollbar(box,orient="horizontal",command=listing.xview)
+    horizontal.grid(row=6,column=0,columnspan=3,sticky="ew")
+    listing.configure(yscrollcommand=bar.set,xscrollcommand=horizontal.set)
     result=[]
     cache=[]
     def clear(*args):
@@ -53,26 +65,34 @@ def choose(prefs,defaults,files):
             folder=Path(path).absolute()
             batch=[(p,p.stat()) for p in files(folder)]
             if not batch: raise ValueError("该目录没有 MP4 文件")
+            listing.column("caption",minwidth=250,width=420)
+            from tkinter.font import nametofont
+            font=nametofont("TkDefaultFont")
             for i,(p,st) in enumerate(batch,1):
-                listing.insert("","end",values=(i,p.name,f"{st.st_size/1048576:.2f}"))
-            cache.append((folder,tags,name,{p:(st.st_size,st.st_mtime_ns) for p,st in batch}))
+                caption=caption_for(p,tags,append.get())
+                for col,text in (("name",p.name),("caption",caption)):
+                    needed=font.measure(text)+24
+                    if needed>listing.column(col,"minwidth"):
+                        listing.column(col,minwidth=needed,width=max(needed,listing.column(col,"width")))
+                listing.insert("","end",values=(i,p.name,f"{st.st_size/1048576:.2f}",caption))
+            cache.append((folder,tags,name,{p:(st.st_size,st.st_mtime_ns) for p,st in batch},append.get()))
             status.set(f"共 {len(batch)} 个 MP4，按上表顺序发送。登录后再跳过已完成项。")
             proceed.state(["!disabled"])
         except (OSError,ValueError) as ex:
             messagebox.showerror("无法预览",str(ex),parent=root)
     def accept():
         if not cache: return
-        folder,tags,name,_=cache[0]
-        prefs.write_text(json.dumps([str(folder),tags,name]),encoding="utf8")
+        folder,tags,name,_,use_name=cache[0]
+        prefs.write_text(json.dumps([str(folder),tags,name,use_name]),encoding="utf8")
         result.append(cache[0])
         root.destroy()
     actions=ttk.Frame(box)
-    actions.grid(row=6,column=0,columnspan=3,sticky="ew",pady=(14,0))
+    actions.grid(row=7,column=0,columnspan=3,sticky="ew",pady=(14,0))
     ttk.Button(actions,text="预览顺序",command=preview).pack(side="left")
     proceed=ttk.Button(actions,text="下一步 · 在命令窗口确认",command=accept)
     proceed.pack(side="right")
     ttk.Button(actions,text="取消",command=root.destroy).pack(side="right",padx=8)
-    for x in fields: x.trace_add("write",clear)
+    for x in fields+[append]: x.trace_add("write",clear)
     clear()
     root.mainloop()
     return result[0] if result else None

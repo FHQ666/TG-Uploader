@@ -1,4 +1,4 @@
-from picker import choose,natural
+from picker import choose,natural,caption_for
 from pathlib import Path
 import asyncio, json, sqlite3, sys, getpass, msvcrt
 from telethon import TelegramClient, errors, types
@@ -24,10 +24,10 @@ def mark(db,k,v):
     with db:
         db.execute("INSERT OR REPLACE INTO uploads VALUES (?,?)",(k,str(v)))
 
-def plan(db,channel,folder,tags,snapshot=None):
+def plan(db,channel,folder,tags,snapshot=None,append_name=False):
     jobs=[]
     for p in (files(folder) if snapshot is None else snapshot):
-        k=identity(channel,p,tags)
+        k=identity(channel,p,caption_for(p,tags,append_name))
         if snapshot is not None and tuple(json.loads(k)[2:4])!=snapshot[p]: raise RuntimeError("文件变化，请重新预览")
         row=db.execute("SELECT status FROM uploads WHERE k=?",(k,)).fetchone()
         if not row or row[0]=="pending":
@@ -41,7 +41,7 @@ async def main():
         return
     selection=choose(PRIVATE/"last.json",[str(DEFAULT),TAGS,CHANNEL],files)
     if not selection: return
-    folder,tags,name,snapshot=selection
+    folder,tags,name,snapshot,append_name=selection
     cfg=PRIVATE/"api.json"
     if not cfg.exists():
         print("首次运行请从 https://my.telegram.org 的 API development tools 获取参数。仅在本机输入。")
@@ -70,7 +70,7 @@ async def main():
         db=sqlite3.connect(PRIVATE/"history.db")
         db.execute("CREATE TABLE IF NOT EXISTS uploads(k TEXT PRIMARY KEY,status TEXT NOT NULL)")
         jobs=[]
-        for p,k,uncertain in plan(db,d.id,folder,tags,snapshot):
+        for p,k,uncertain in plan(db,d.id,folder,tags,snapshot,append_name):
             if uncertain or (folder==DEFAULT and p.name==FIRST and name==CHANNEL):
                 ans=input(f"请先在频道核对 {p.name}，已发输入 Y，需发输入 N，其他退出 > ").strip().upper()
                 if ans=="Y":
@@ -78,15 +78,16 @@ async def main():
                     continue
                 if ans!="N": return
             jobs.append((p,k))
-        print(f"目标 {d.name} ({d.id})，待发送 {len(jobs)} 个 MP4，每个单独一条，说明 {tags}")
+        print(f"目标 {d.name} ({d.id})，待发送 {len(jobs)} 个 MP4，每个单独一条，前缀 {tags}，追加文件名 {append_name}")
         if not jobs or input("确认发送请输入 SEND > ").strip()!="SEND": return
         for i,(p,k) in enumerate(jobs,1):
-            if identity(d.id,p,tags)!=k: raise RuntimeError("文件变化，已停止")
+            caption=caption_for(p,tags,append_name)
+            if identity(d.id,p,caption)!=k: raise RuntimeError("文件变化，已停止")
             print(f"[{i}/{len(jobs)}] {p.name}")
             mark(db,k,"pending")
             while True:
                 try:
-                    msg=await client.send_file(d.entity,str(p),caption=tags,parse_mode=None,
+                    msg=await client.send_file(d.entity,str(p),caption=caption,parse_mode=None,
                         supports_streaming=True,progress_callback=lambda a,b:print(f"\r{a/b:.1%}",end="",flush=True))
                     break
                 except errors.FloodWaitError as ex:
