@@ -1,0 +1,38 @@
+services:
+  uploader:
+    build: .
+    image: tg-uploader-web:4.0.0
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${WEB_PORT:-8686}:8686"
+    user: "${NAS_UID:-10001}:${NAS_GID:-10001}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      TG_SOCKS_HOST: "${TG_SOCKS_HOST:-}"
+      TG_SOCKS_PORT: "${TG_SOCKS_PORT:-1080}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}"
+    volumes:
+      - type: bind
+        source: ${MEDIA_PATH:?Set MEDIA_PATH in .env}
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DATA_PATH:-./data}
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DOWNLOAD_PATH:?Set DOWNLOAD_PATH in .env}
+        target: /downloads
+        bind:
+          create_host_path: false

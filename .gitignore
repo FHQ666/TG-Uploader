@@ -9,3 +9,12 @@ __pycache__/
 .env*
 *.mp4
 *.MP4
+!.env.example
+**/data/
+**/downloads/
+**/media/
+*.tar
+*.exe
+*.spec
+build/
+dist/

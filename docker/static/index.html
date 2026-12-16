@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TG Uploader · NAS 传输中心</title>
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/app.js"></script></head>
+<body>
+<header><div class="wrap line">
+<div class="brand"><span class="logo"><svg viewBox="0 0 32 32"><path fill="white" d="M3 14 28 4 23 28 15 21 11 25 11 19 23 9 9 17Z"/></svg></span>TG Uploader <small>NAS</small></div>
+<nav><button id="connection" class="plain">连接 Telegram</button><button data-icon="settings" id="settings">设置</button><button class="icon" data-icon="exit" title="退出管理页面" id="logout"></button></nav>
+</div></header>
+<main class="wrap" id="main" hidden>
+<div class="tools switcher"><button id="toUpload" class="primary">上传管理</button><button id="toDownload">下载管理</button><button id="toAuto">自动化任务</button><button id="syncChannel">刷新频道</button></div>
+<div id="uploadView"><section class="line intro"><div><h1>上传队列</h1><p id="network"></p></div>
+<div class="line controls"><button id="startAll" data-icon="play">开始全部</button><button class="primary" id="add" data-icon="plus">添加目录</button></div></section>
+<section class="stats" id="stats"></section>
+<section class="panel catalog">
+<div class="tools"><select id="filterGroup" aria-label="按分类筛选"></select><button id="manage">管理分类</button><button id="bindings">目录绑定与监控</button></div>
+</section>
+<dialog id="groupsBox"><div class="line"><h2>管理分类</h2><button class="icon" data-icon="close" data-close></button></div><div class="tools"><input id="newGroup" maxlength="32" placeholder="新分类名称"><button class="primary" id="createGroup">创建</button></div><div id="groupRows"></div></dialog>
+<dialog id="rulesBox" class="large"><div class="line"><h2>目录绑定与监控</h2><button class="icon" data-icon="close" data-close></button></div><p id="watchHelp"></p><div id="ruleRows"></div><button id="newRule" class="primary">添加目录绑定</button></dialog>
+<section class="panel">
+<div class="line toolbar"><div id="tabs"></div><input id="search" type="search" placeholder="搜索目录、频道或标签" aria-label="搜索"></div>
+<div class="task cap"><span>目录 / 频道</span><span>状态</span><span>上传进度</span><span>速度 / 剩余</span><span>操作</span></div>
+<div id="list"></div>
+<div class="line foot"><span id="count"></span><span id="limits"></span></div>
+</section>
+</div>
+<section id="downloadView" hidden>
+<div class="line intro"><div><h1 id="dlTitle">下载队列</h1><p id="dlInfo"></p></div><button id="dlNew" class="primary">＋ 新建下载</button></div>
+<div id="autoBar" class="panel catalog" hidden><div class="tools"><strong id="watchCount"></strong><button id="autoUploads">管理上传目录监控</button></div><p>下载监控每分钟检查新增消息。暂停任务后停止检查。</p></div>
+<div id="dlStats" class="stats"></div>
+<div id="dlList" class="panel"></div></section>
+<footer>源目录只读挂载 <b>·</b> 关闭浏览器后继续上传 <b>·</b> <span id="updated"></span></footer>
+</main>
+<dialog id="auth"><form id="loginForm"><h2>登录上传中心</h2><p>使用部署时设置的管理密码。</p>
+<label>管理密码<input id="password" type="password" autocomplete="current-password" required></label><button class="primary">登录</button></form></dialog>
+<dialog id="dlForm" class="large"><div class="line"><h2>新建频道下载</h2><button data-close class="icon" data-icon="close" aria-label="关闭"></button></div>
+<label>来源频道<input id="downSearch" type="search" placeholder="搜索频道名或 ID"><select id="dlChannel"></select></label>
+<p>仅显示已加入、可读取且允许保存的广播频道。请只下载有权备份的内容。</p>
+<div class="line path"><strong id="dlPath"></strong><button id="dlParent">上一级</button></div>
+<p id="driveStatus"></p><div id="dlDirs" class="tools"></div>
+<div class="tools"><input id="dlFolder" placeholder="新文件夹名称"><button id="dlMkdir">创建并进入</button></div>
+<div class="checks" id="dlKinds"><label><input type="checkbox" value="video" checked>视频</label><label><input type="checkbox" value="photo">图片</label><label><input type="checkbox" value="audio">音频</label><label><input type="checkbox" value="file">文档</label></div>
+<div class="pair"><label>开始日期（东八区）<input type="date" id="dlStart"></label><label>结束日期（含当天）<input type="date" id="dlEnd"></label></div>
+<div class="pair"><label>最小 MiB<input id="dlLow" type="number" min="0" value="0"></label><label>最大 MiB · 0 不限<input id="dlHigh" type="number" min="0" value="0"></label></div>
+<div class="pair"><label>说明中包含<input id="dlTag" placeholder="关键词或 #标签"></label><label>自动分目录<select id="dlOrg"><option value="flat">当前目录</option><option value="channel">按频道</option><option value="date">按日期</option><option value="both">频道 / 日期</option></select></label></div>
+<label>文件名模板 · 自动保留扩展名<input id="dlTemplate" value="{id}_{name}"></label><p>{id} 序号　{name} 原名　{date} 日期　{channel} 频道</p>
+<div class="checks"><label><input type="checkbox" id="dlCaption">保存说明 TXT</label><label><input type="checkbox" id="dlWatch">持续监控</label><label><input type="checkbox" id="dlFuture">仅首次启动后新增</label></div>
+<p>不填日期将读取全部可见历史。创建后需手动点开始。未完成的文件保留为 .part。</p>
+<div class="bottom"><button id="dlAdd" class="primary">添加到下载队列</button></div></dialog>
+<dialog id="editor" class="large">
+<div class="line"><h2 id="editorTitle">添加目录</h2><button class="icon" data-icon="close" data-close title="关闭"></button></div>
+<label>NAS 目录</label><div class="path line"><strong id="path"></strong><button id="parent">上一级</button></div>
+<div id="folders"></div>
+<div class="pair"><label>目标频道<input id="upSearch" type="search" placeholder="搜索频道名或 ID"><select id="channel"></select></label><label>说明前缀 / 标签<input id="prefix" placeholder="#旅行 #周末（可留空）"></label></div>
+<div class="tools"><select id="jobGroup" aria-label="任务分类"></select><button id="makeTag">用目录名生成标签</button></div>
+<div class="checks"><label><input type="checkbox" id="append">追加文件名，跳过 video 开头</label><label><input type="checkbox" id="dedup" checked>频道宽松查重</label></div>
+<div class="namesBox">
+<div class="checks"><label><input type="checkbox" id="useSuffix">添加上传后缀</label><label><input type="checkbox" id="cleanName">清理文件名</label></div>
+<input type="text" id="suffixText" aria-label="上传后缀" maxlength="80" placeholder="自定义后缀，不含扩展名">
+<div id="cleanBox" hidden><label>删除指定文字 · 每行一项，精确匹配<textarea id="removeText" maxlength="1024" rows="3" placeholder="例如：广告文字"></textarea></label>
+<div class="checks"><label><input id="stripLinks" type="checkbox">去除链接和 @用户名</label><label><input id="onlyNumber" type="checkbox">只保留开头或括号序号</label></div>
+<p>找不到序号时保留清理后的名称。清理同步用于追加的说明，后缀仅加到上传文件名。</p></div>
+<p>仅处理本层 MP4，不修改 NAS 文件。保存目录绑定后，后续监控任务沿用本目录设置。</p></div>
+<div id="bindingTools" class="tools"><label><input type="checkbox" id="watch"> 自动监控新增文件</label><button id="saveRule">保存目录绑定</button></div>
+<p id="previewHint"></p><div id="preview"></div>
+<div class="line bottom"><button id="previewBtn" data-icon="folder">预览文件</button><button class="primary" id="save" disabled>加入队列</button></div>
+</dialog>
+<dialog id="options">
+<div class="line"><h2>传输设置</h2><button data-close class="icon" title="关闭" data-icon="close"></button></div>
+<label>同时上传的目录<select id="limit"></select></label>
+<label>每个目录的并发分块<select id="workers"></select></label>
+<label>共享上传连接<select id="links"></select></label>
+<p>连接 Telegram 前设置分块和连接数。每个目录内部按文件名自然排序。不同目录可能交错发送。</p>
+<div id="routeBox" class="rule" hidden>
+<div class="checks"><label><input id="viaProxy" type="checkbox">通过独立 SOCKS5 连接 Telegram</label></div>
+<p id="routeHint"></p><div class="tools"><button id="testProxy">测试代理连接</button><button id="testIP">查询代理出口 IP</button></div>
+<p id="probeResult" role="status">查询 IP 时才会通过代理访问 api.ipify.org。</p>
+</div>
+<div class="pair"><label>总上传限速 MiB/s<input type="number" id="upRate" min="0" step="0.1"></label><label>总下载限速 MiB/s<input type="number" id="downRate" min="0" step="0.1"></label></div><p>0 表示不限速，按文件分块调节。</p>
+<div class="bottom"><button class="primary" id="saveSettings">保存设置</button></div></dialog>
+<dialog id="account">
+<div class="line"><h2>Telegram 连接</h2><button class="icon" data-icon="close" data-close title="关闭"></button></div>
+<p id="phase"></p><div id="qr"></div>
+<p>首次连接需要自己的 API ID 和 API Hash。请在手机 Telegram 的「设置 → 设备 → 连接桌面设备」中扫码。登录信息只保存在 NAS 数据目录。</p>
+<p>断开连接会停止网络连接并保留登录。撤销授权可在手机的设备管理中完成。</p>
+<button id="connectBtn" class="primary"></button></dialog>
+<dialog id="question"><form id="replyForm"><h2>需要确认</h2><p id="questionText"></p>
+<input id="answer" autocomplete="off"><div class="line bottom"><button id="abort" type="button">取消</button><button id="negative" type="button">未发送，重发</button><button id="positive" class="primary">确认</button></div></form></dialog>
+<dialog id="confirmBox"><h2>确认开始上传</h2><div id="details"></div>
+<p>请核对频道和说明。已确认发送的文件会跳过，多个目录可同时上传。</p>
+<div class="bottom"><button data-close>返回</button> <button class="primary" id="proceed">确认发送</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

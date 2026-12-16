@@ -1,0 +1,6 @@
+Telethon==1.46.0
+cryptg==0.6.1
+fastapi==0.168.1
+uvicorn==0.57.0
+qrcode==8.2
+python-socks[asyncio]==2.7.2
